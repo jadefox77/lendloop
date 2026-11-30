@@ -1,0 +1,48 @@
+{
+  "id": "lendloopErrorsWf",
+  "name": "LendLoop - Automation errors",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "620fe91f-1be4-470e-ae00-3869fbe7f0c0",
+      "name": "When a LendLoop workflow fails",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Runs when any LendLoop workflow fails (after its own retries).\n// Reports what failed and where, never the payload, so no personal data\n// ends up in alerts. Swap the log for a Slack or email node in production.\nconst e = $input.first().json;\nconst alert = {\n  workflow: e.workflow?.name ?? 'unknown workflow',\n  failedNode: e.execution?.lastNodeExecuted ?? e.trigger?.error?.node?.name ?? 'unknown node',\n  error: e.execution?.error?.message ?? e.trigger?.error?.message ?? 'unknown error',\n  executionId: e.execution?.id ?? null,\n  executionUrl: e.execution?.url ?? null,\n  at: new Date().toISOString(),\n};\nconsole.error('[LendLoop automation FAILED]', JSON.stringify(alert));\nreturn [{ json: alert }];\n"
+      },
+      "id": "98a0d19c-9256-4f69-9f93-21f3b4c47a8e",
+      "name": "Alert (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "When a LendLoop workflow fails": {
+      "main": [
+        [
+          {
+            "node": "Alert (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

@@ -6,6 +6,8 @@ services:
       - "127.0.0.1:5678:5678"               # localhost only, not exposed to your LAN
     env_file:
       - ./n8n.env                           # secrets, git-ignored
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # reach the local Convex backend (needed on Linux; Docker Desktop has it built in)
     environment:
       GENERIC_TIMEZONE: Africa/Lagos        # schedule trigger runs on Abuja time
       TZ: Africa/Lagos
@@ -17,6 +19,9 @@ services:
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       # Allow the Code node to use Node's crypto module for HMAC checks
       NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      # Data minimisation: execution logs hold first names and dates, so keep them 7 days only
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
     volumes:
       - n8n_data:/home/node/.n8n
 

@@ -1,0 +1,108 @@
+{
+  "id": "lendloopOverdueW",
+  "name": "LendLoop - Overdue reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "012782ec-4c13-494e-a81b-bf424ca2d99d",
+      "name": "Every day at 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Signed GET /n8n/overdue: one output item per overdue loan.\nconst crypto = require('crypto');\nconst BASE = $env.CONVEX_SITE_URL;\nconst SECRET = $env.N8N_TO_CONVEX_SECRET;\nif (!BASE || !SECRET) throw new Error('CONVEX_SITE_URL or N8N_TO_CONVEX_SECRET is not set');\nconst helpers = this.helpers;\n\n// One signed call to Convex. Every attempt gets a fresh timestamp and nonce,\n// because Convex accepts each nonce only once. 5xx and network errors are\n// retried (2s, then 4s); 4xx means the request itself is wrong, so it fails\n// at once and the error workflow reports it.\nasync function signedCall(method, path, body = '') {\n  const MAX_TRIES = 3;\n  let lastError = 'unknown error';\n  for (let attempt = 1; attempt <= MAX_TRIES; attempt++) {\n    const timestamp = String(Math.floor(Date.now() / 1000));\n    const nonce = crypto.randomUUID();\n    const signature = 'sha256=' + crypto\n      .createHmac('sha256', SECRET)\n      .update(`${timestamp}.${nonce}.${method}.${path}.${body}`)\n      .digest('hex');\n    try {\n      const res = await helpers.httpRequest({\n        method,\n        url: BASE + path,\n        headers: {\n          'content-type': 'application/json',\n          'x-lendloop-timestamp': timestamp,\n          'x-lendloop-nonce': nonce,\n          'x-lendloop-signature': signature,\n        },\n        body: body || undefined,\n        json: false,\n        returnFullResponse: true,\n        ignoreHttpStatusErrors: true,\n        timeout: 10000,\n      });\n      const status = res.statusCode;\n      if (status >= 200 && status < 300) {\n        return typeof res.body === 'string' ? JSON.parse(res.body) : res.body;\n      }\n      lastError = `HTTP ${status} from ${path}`;\n      if (status < 500) break; // 4xx: retrying won't help\n    } catch (err) {\n      lastError = `${err.name || 'Error'} calling ${path}`;\n    }\n    if (attempt < MAX_TRIES) await new Promise((r) => setTimeout(r, 2000 * attempt));\n  }\n  throw new Error(lastError);\n}\n\nconst { date, loans } = await signedCall('GET', '/n8n/overdue');\nreturn loans.map((loan) => ({ json: { ...loan, date } }));\n"
+      },
+      "id": "609b15ee-f3d4-4987-853e-06a453f3fbf6",
+      "name": "Fetch overdue loans (signed GET)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Mock reminder: builds the message and logs it. Swap for an email, Slack or\n// Discord node later; it only sees the borrower's first name and the dates.\nconst loan = $json;\nconst days = loan.daysOverdue === 1 ? '1 day' : `${loan.daysOverdue} days`;\nconst message = `Hi ${loan.borrower.firstName}, the tool you borrowed was due back on ${loan.endDate} (${days} ago). Please return it or message the lender.`;\nlet reminderStatus = 'sent';\nlet reminderError;\ntry {\n  console.log(`[LendLoop mock reminder] user=${loan.borrower.userId} ${message}`);\n} catch (err) {\n  reminderStatus = 'failed';\n  reminderError = 'mock channel error';\n}\nreturn { json: { ...loan, message, reminderStatus, reminderError } };\n"
+      },
+      "id": "c1789790-bcc3-4c03-8f53-4856ee473752",
+      "name": "Remind borrower (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Signed POST /n8n/reminder-status for each reminder. Convex makes this\n// idempotent per loan per day, so a re-run or retry can't double-count.\nconst crypto = require('crypto');\nconst BASE = $env.CONVEX_SITE_URL;\nconst SECRET = $env.N8N_TO_CONVEX_SECRET;\nif (!BASE || !SECRET) throw new Error('CONVEX_SITE_URL or N8N_TO_CONVEX_SECRET is not set');\nconst helpers = this.helpers;\n\n// One signed call to Convex. Every attempt gets a fresh timestamp and nonce,\n// because Convex accepts each nonce only once. 5xx and network errors are\n// retried (2s, then 4s); 4xx means the request itself is wrong, so it fails\n// at once and the error workflow reports it.\nasync function signedCall(method, path, body = '') {\n  const MAX_TRIES = 3;\n  let lastError = 'unknown error';\n  for (let attempt = 1; attempt <= MAX_TRIES; attempt++) {\n    const timestamp = String(Math.floor(Date.now() / 1000));\n    const nonce = crypto.randomUUID();\n    const signature = 'sha256=' + crypto\n      .createHmac('sha256', SECRET)\n      .update(`${timestamp}.${nonce}.${method}.${path}.${body}`)\n      .digest('hex');\n    try {\n      const res = await helpers.httpRequest({\n        method,\n        url: BASE + path,\n        headers: {\n          'content-type': 'application/json',\n          'x-lendloop-timestamp': timestamp,\n          'x-lendloop-nonce': nonce,\n          'x-lendloop-signature': signature,\n        },\n        body: body || undefined,\n        json: false,\n        returnFullResponse: true,\n        ignoreHttpStatusErrors: true,\n        timeout: 10000,\n      });\n      const status = res.statusCode;\n      if (status >= 200 && status < 300) {\n        return typeof res.body === 'string' ? JSON.parse(res.body) : res.body;\n      }\n      lastError = `HTTP ${status} from ${path}`;\n      if (status < 500) break; // 4xx: retrying won't help\n    } catch (err) {\n      lastError = `${err.name || 'Error'} calling ${path}`;\n    }\n    if (attempt < MAX_TRIES) await new Promise((r) => setTimeout(r, 2000 * attempt));\n  }\n  throw new Error(lastError);\n}\n\nconst results = [];\nfor (const item of $input.all()) {\n  const { loanId, date, reminderStatus, reminderError } = item.json;\n  const body = JSON.stringify({\n    loanId,\n    date,\n    status: reminderStatus,\n    ...(reminderError ? { error: reminderError } : {}),\n  });\n  const res = await signedCall('POST', '/n8n/reminder-status', body);\n  results.push({ json: { loanId, date, reminderStatus, writeBack: res.result } });\n}\nreturn results;\n"
+      },
+      "id": "d4c59cc0-cfc6-4d18-ac3e-08328903d2cc",
+      "name": "Write back status (signed POST)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Every day at 09:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans (signed GET)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans (signed GET)": {
+      "main": [
+        [
+          {
+            "node": "Remind borrower (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remind borrower (mock)": {
+      "main": [
+        [
+          {
+            "node": "Write back status (signed POST)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrorsWf",
+    "timezone": "Africa/Lagos"
+  },
+  "pinData": {},
+  "active": false
+}
