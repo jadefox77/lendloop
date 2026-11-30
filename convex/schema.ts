@@ -77,7 +77,7 @@ export default defineSchema({
 
   // Append-only record of privileged actions.
   auditLog: defineTable({
-    actorId: v.id("users"),
+        actorId: v.optional(v.id("users")), // missing = an operator via the Convex CLI/dashboard
     action: auditActionValidator,
     targetId: v.string(),
     detail: v.optional(v.string()),
