@@ -54,6 +54,21 @@ export const me = query({
   },
 });
 
+/** Admin only: everyone, for the Trusted Lender switch. */
+export const adminList = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const users = await ctx.db.query("users").order("desc").take(200);
+    return users.map((u) => ({
+      _id: u._id,
+      firstName: u.firstName,
+      role: u.role,
+      trustedLender: u.trustedLender,
+    }));
+  },
+});
+
 /**
  * Admin only: grant or revoke the Trusted Lender badge. Audited.
  */
