@@ -60,6 +60,7 @@ export default defineSchema({
     kind: automationKindValidator,
     status: automationStatusValidator,
     idempotencyKey: v.string(), // e.g. "overdue_reminder:<loanId>:2026-12-03"
+    loanStatus: v.optional(loanStatusValidator), // for notifications: the status being announced
     attempts: v.number(),
     lastError: v.optional(v.string()), // short, never contains payload data
   })

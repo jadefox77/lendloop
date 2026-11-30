@@ -1,0 +1,241 @@
+{
+  "name": "LendLoop - Loan notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "722d5ca0-a7b7-4269-8ea1-bdefad267e53",
+      "name": "Loan event from Convex",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "f29d7559-79d5-4394-b1fb-582345b92574"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verifies the HMAC signature from Convex and rejects stale or repeated events.\n// The secret comes from the container's env, so it never appears in this workflow's JSON.\nconst crypto = require('crypto');\nconst MAX_SKEW_SECONDS = 300; // 5 minutes\n\nconst reject = (reason) => [{ json: { valid: false, reason } }];\n\nconst secret = $env.CONVEX_TO_N8N_SECRET;\nif (!secret) return reject('not configured');\n\nconst headers = $input.first().json.headers || {};\nconst timestamp = String(headers['x-lendloop-timestamp'] || '');\nconst signature = String(headers['x-lendloop-signature'] || '');\n\nif (!/^\\d{10}$/.test(timestamp)) return reject('missing or malformed timestamp');\nconst skew = Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp));\nif (skew > MAX_SKEW_SECONDS) return reject('timestamp outside the 5 minute window');\n\n// Sign exactly the bytes Convex sent, not a re-serialised copy.\nconst raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${raw}`).digest('hex');\nconst given = Buffer.from(signature);\nconst wanted = Buffer.from(expected);\nif (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) {\n  return reject('bad signature');\n}\n\nlet payload;\ntry {\n  payload = JSON.parse(raw);\n} catch {\n  return reject('body is not JSON');\n}\nif (typeof payload.eventId !== 'string') return reject('missing eventId');\n\n// Replay / retry protection: each eventId is acted on once.\nconst store = $getWorkflowStaticData('global');\nconst seen = store.seenEventIds || {};\nconst duplicate = Boolean(seen[payload.eventId]);\n\nreturn [{ json: { valid: true, duplicate, payload } }];\n"
+      },
+      "id": "afdfc64f-0d25-49a0-a995-2a17cae17241",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "22b602a7-625d-404b-9504-337ad64ac7d2",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4d79e898-45d1-4765-83e5-7aa6131cacd9",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0f0b9cd3-95a0-4574-9200-1b298c2ec753",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4ccc1abc-aa0b-4ca5-ac4b-358342883ddd",
+      "name": "Already handled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mock notification: builds the message and logs it. Swap this node for an\n// email, Slack or Discord node later; it only ever sees the minimal payload.\nconst p = $input.first().json.payload;\nconst name = p.recipient.firstName;\nconst dates = `${p.startDate} to ${p.endDate}`;\nconst messages = {\n  'loan.requested': `Hi ${name}, a neighbour asked to borrow one of your tools (${dates}). Open LendLoop to approve or decline.`,\n  'loan.approved': `Hi ${name}, good news: your borrow request (${dates}) was approved.`,\n  'loan.declined': `Hi ${name}, your borrow request (${dates}) was declined.`,\n  'loan.returned': `Hi ${name}, the loan (${dates}) is marked as returned. Thanks!`,\n};\nconst message = messages[p.type] ?? `Hi ${name}, loan ${p.loanId} is now ${p.status}.`;\nconsole.log(`[LendLoop mock notify] user=${p.recipient.userId} ${message}`);\n\n// Remember this eventId only after the notification went out, so a retry\n// of a failed run still gets delivered. Entries expire after 24 hours.\nconst store = $getWorkflowStaticData('global');\nconst seen = store.seenEventIds || {};\nconst now = Date.now();\nfor (const [id, at] of Object.entries(seen)) if (now - at > 24 * 60 * 60 * 1000) delete seen[id];\nseen[p.eventId] = now;\nstore.seenEventIds = seen;\n\nreturn [{ json: { channel: 'mock', to: p.recipient.userId, eventId: p.eventId, message } }];\n"
+      },
+      "id": "b4ee0066-eba2-40f4-a919-1e6bea852e36",
+      "name": "Notify recipient (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}",
+        "options": {}
+      },
+      "id": "6cb9c231-c8a8-4bd6-b26d-589ba8b696d8",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, duplicate: true } }}",
+        "options": {}
+      },
+      "id": "89faf2cb-005c-495b-ae84-aba91dbcfc51",
+      "name": "Respond 200 (duplicate)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'unauthorized' } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "cdb13760-443a-4cc6-b71b-86ee967286d2",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        150
+      ]
+    }
+  ],
+  "connections": {
+    "Loan event from Convex": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Already handled?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already handled?": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 (duplicate)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify recipient (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify recipient (mock)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}
