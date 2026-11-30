@@ -1,0 +1,24 @@
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest   # pin to the exact version before submitting
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"               # localhost only, not exposed to your LAN
+    env_file:
+      - ./n8n.env                           # secrets, git-ignored
+    environment:
+      GENERIC_TIMEZONE: Africa/Lagos        # schedule trigger runs on Abuja time
+      TZ: Africa/Lagos
+      N8N_DIAGNOSTICS_ENABLED: "false"      # no telemetry
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      # Lets workflows read the HMAC keys from env as {{$env.NAME}},
+      # so the exported workflow JSON contains only the variable name.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      # Allow the Code node to use Node's crypto module for HMAC checks
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:
