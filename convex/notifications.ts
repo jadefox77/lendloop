@@ -110,6 +110,7 @@ export const recordAttempt = internalMutation({
     const attempts = event.attempts + 1;
 
     if (ok) {
+      // Keep lastError: "attempts 2, sent, lastError Timeout" explains the retry.
       await ctx.db.patch(eventId, { status: "sent", attempts });
       return;
     }

@@ -8,6 +8,9 @@
  * @module
  */
 
+import type * as crons from "../crons.js";
+import type * as devTools from "../devTools.js";
+import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_dates from "../lib/dates.js";
 import type * as lib_errors from "../lib/errors.js";
@@ -15,10 +18,13 @@ import type * as lib_hmac from "../lib/hmac.js";
 import type * as lib_loanEvents from "../lib/loanEvents.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as lib_views from "../lib/views.js";
+import type * as lib_webhookAuth from "../lib/webhookAuth.js";
 import type * as loans from "../loans.js";
 import type * as notifications from "../notifications.js";
+import type * as reminders from "../reminders.js";
 import type * as tools from "../tools.js";
 import type * as users from "../users.js";
+import type * as webhooks from "../webhooks.js";
 
 import type {
   ApiFromModules,
@@ -27,6 +33,9 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  crons: typeof crons;
+  devTools: typeof devTools;
+  http: typeof http;
   "lib/auth": typeof lib_auth;
   "lib/dates": typeof lib_dates;
   "lib/errors": typeof lib_errors;
@@ -34,10 +43,13 @@ declare const fullApi: ApiFromModules<{
   "lib/loanEvents": typeof lib_loanEvents;
   "lib/validators": typeof lib_validators;
   "lib/views": typeof lib_views;
+  "lib/webhookAuth": typeof lib_webhookAuth;
   loans: typeof loans;
   notifications: typeof notifications;
+  reminders: typeof reminders;
   tools: typeof tools;
   users: typeof users;
+  webhooks: typeof webhooks;
 }>;
 
 /**
